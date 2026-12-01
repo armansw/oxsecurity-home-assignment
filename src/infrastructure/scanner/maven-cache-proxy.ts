@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdir, open, readdir, rename, rm, stat, utimes, type FileHandle } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -128,21 +128,28 @@ export class MavenCacheProxy {
 
   private async serveCached(repoPath: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
     const file = this.fileFor(repoPath);
-    let size: number;
+    // Open before answering: an open file stays readable even if eviction unlinks it meanwhile, so a client never
+    // gets a 200 with a truncated body.
+    let handle: FileHandle;
     try {
-      size = (await stat(file)).size;
+      handle = await open(file, 'r');
     } catch {
       return false;
     }
-    const now = new Date();
-    void utimes(file, now, now).catch(() => undefined); // recency for eviction
-    res.writeHead(200, { 'content-type': 'text/xml', 'content-length': size, 'x-cache': 'HIT' });
-    if (req.method === 'HEAD') {
-      res.end();
+    try {
+      const { size } = await handle.stat();
+      const now = new Date();
+      void utimes(file, now, now).catch(() => undefined); // recency for eviction
+      res.writeHead(200, { 'content-type': 'text/xml', 'content-length': size, 'x-cache': 'HIT' });
+      if (req.method === 'HEAD') {
+        res.end();
+        return true;
+      }
+      await pipeline(handle.createReadStream({ autoClose: false }), res);
       return true;
+    } finally {
+      await handle.close();
     }
-    await pipeline(createReadStream(file), res);
-    return true;
   }
 
   /**
@@ -173,13 +180,20 @@ export class MavenCacheProxy {
         await this.forward(upstream, req, res);
         return;
       }
-      await this.store(repoPath, upstream.body as WebReadableStream<Uint8Array>);
-      stored = true;
+      try {
+        await this.store(repoPath, upstream.body as WebReadableStream<Uint8Array>);
+        stored = true;
+      } catch (err) {
+        // The cache is an optimisation, never a point of failure: a full or read-only disk degrades to a plain
+        // pass-through below.
+        this.opts.log.warn({ err, path: repoPath }, 'maven cache write failed; passing the request through');
+      }
     } finally {
       settle(stored);
       this.inflight.delete(repoPath);
     }
-    if (!(await this.serveCached(repoPath, req, res))) throw new Error('cached file disappeared'); // evicted at once
+    if (stored && (await this.serveCached(repoPath, req, res))) return;
+    await this.forward(await this.fetchUpstream(repoPath, req.method === 'HEAD' ? 'HEAD' : 'GET'), req, res);
   }
 
   private rememberNotFound(repoPath: string): void {

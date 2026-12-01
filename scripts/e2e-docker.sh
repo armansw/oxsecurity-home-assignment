@@ -56,13 +56,16 @@ done
 kill $sampler 2>/dev/null || true
 echo "final: $body"
 oom="$(docker inspect -f '{{.State.OOMKilled}}' "$container")"
+# Containers restart on a crash (restart: unless-stopped), which also resets OOMKilled: a restart is a failure here.
+restarts="$(docker inspect -f '{{.RestartCount}}' "$container")"
 limit_mib="$(( $(docker inspect -f '{{.HostConfig.Memory}}' "$container") / 1048576 ))"
 leftovers="$(docker exec "$container" sh -c 'ls -A /work | grep "^scan-" | wc -l')"
 critical="$(grep -oE '"criticalCount":[0-9]+' <<<"$body" | cut -d: -f2)"
 
-echo "status=$status criticalCount=${critical:-?} containerLimit=${limit_mib}MiB peakContainerMem=$(cat "$peak_file")MiB OOMKilled=$oom leftoverWorkspaces=$leftovers"
+echo "status=$status criticalCount=${critical:-?} containerLimit=${limit_mib}MiB peakContainerMem=$(cat "$peak_file")MiB OOMKilled=$oom restarts=$restarts leftoverWorkspaces=$leftovers"
 [[ "$status" == "Finished" ]] || { echo "FAIL: scan did not finish"; exit 1; }
 [[ "$oom" == "false" ]] || { echo "FAIL: container was OOM-killed"; exit 1; }
+[[ "$restarts" == "0" ]] || { echo "FAIL: container restarted $restarts time(s) during the run (crash or OOM kill)"; exit 1; }
 [[ "$leftovers" == "0" ]] || { echo "FAIL: workspace not cleaned up"; exit 1; }
 [[ "${critical:-0}" -ge 1 ]] || { echo "FAIL: expected at least one CRITICAL vulnerability"; exit 1; }
 

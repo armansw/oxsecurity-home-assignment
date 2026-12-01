@@ -135,6 +135,23 @@ describe('Worker', () => {
     worker = undefined; // already stopped
   });
 
+  it('keeps the loop alive if the processor ever throws, and goes on to the next scan', async () => {
+    const { worker: w, log } = build(undefined, { pollMs: 5 });
+    const processor = (w as unknown as { deps: { processor: ScanProcessor } }).deps.processor;
+    const real = processor.run.bind(processor);
+    let calls = 0;
+    processor.run = (...args) => {
+      calls += 1;
+      return calls === 1 ? Promise.reject(new Error('bug')) : real(...args);
+    };
+    w.start();
+    store.create('first');
+    const second = store.create('second');
+    w.wake();
+    await waitFor(() => store.findById(second.id)?.status === 'Finished');
+    expect(log.entries.some((e) => e.msg.includes('worker loop continues'))).toBe(true);
+  });
+
   it('keeps running when the store throws', async () => {
     let claims = 0;
     const failing = memoryStore();

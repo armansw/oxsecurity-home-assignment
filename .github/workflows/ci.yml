@@ -85,6 +85,9 @@ jobs:
         run: docker compose -f docker-compose.yml ${{ matrix.files }} up --build -d --wait ${{ matrix.services }}
       - name: Scan inside the memory-limited container
         run: ./scripts/e2e-docker.sh ${{ matrix.flag }}
+      - name: Crash recovery (SIGKILL the scanner agent, then the worker, mid-scan; both scans must still finish)
+        if: matrix.flag == '--split'
+        run: ./scripts/chaos-docker.sh
       - name: Start from empty volumes ${{ matrix.fresh_starts }} times; every container must come up healthy
         if: matrix.fresh_starts
         run: |
@@ -103,7 +106,7 @@ jobs:
         if: always()
         run: |
           docker compose -f docker-compose.yml ${{ matrix.files }} ps -a
-          for c in $(docker compose -f docker-compose.yml ${{ matrix.files }} ps -aq); do docker inspect -f '{{.Name}} {{json .State.OOMKilled}} exit={{.State.ExitCode}}' "$c"; done
+          for c in $(docker compose -f docker-compose.yml ${{ matrix.files }} ps -aq); do docker inspect -f '{{.Name}} oom={{json .State.OOMKilled}} restarts={{.RestartCount}} exit={{.State.ExitCode}}' "$c"; done
           sudo dmesg | grep -iE 'oom|killed process|memory cgroup' | tail -20 || true
           docker compose -f docker-compose.yml ${{ matrix.files }} logs --tail 100
 

@@ -74,7 +74,7 @@ Every error has one shape, `{"error": {"code", "message"}}`. A failed scan carri
 | Delete repo and report | `finally` on every path; the clone is removed before parsing; a janitor handles hard kills |
 | No `fs.readFile` / `JSON.parse` on results | Enforced by an ESLint rule and a CI grep |
 | Runs in 256 MB, `--max-old-space-size=150` | Measured below; CI runs the whole service at 200 MB and at 150 MB |
-| Trivy fails · disk full | Stable error codes, retry with backoff for transient faults, pre-flight disk check, `ENOSPC` detection; Java lookups go through a Maven Central mirror, so Maven Central's 429 IP blocks cannot fail a scan, and through a local POM cache, so a repeat Java scan does not download them again |
+| Trivy fails · disk full | Stable error codes, retry with backoff for transient faults, pre-flight disk check, `ENOSPC` detection; Java lookups go through a Maven Central mirror, so Maven Central's 429 IP blocks cannot fail a scan, and through a local POM cache, so a repeat Java scan does not download them again. Every remote call has a deadline, and a broken cache falls back to the mirror |
 | Controller · Service · Worker | `interfaces/` → `application/` → `domain/` ← `infrastructure/`; `worker/` owns the claim loop |
 | Type safety | Strict TypeScript, no `any`; zod at every boundary |
 | Bonus A · React app polling every 2 s | `web/`: REST or GraphQL transport, live memory meter, self-test panel |
@@ -101,9 +101,9 @@ Six traps still run a streaming parser out of memory. Each is closed in this cod
 
 ## Tests
 
-299 backend and 102 frontend tests, ~99 % line coverage. CI also runs:
+303 backend and 102 frontend tests, ~99 % line coverage. CI also runs:
 
-- **Docker:** the service at 200 MB and at 150 MB, on x64 and on native arm64, and API and worker as separate containers, restarted 15 times from empty volumes so a startup race cannot hide.
+- **Docker:** the service at 200 MB and at 150 MB, on x64 and on native arm64, and API and worker as separate containers, restarted 15 times from empty volumes so a startup race cannot hide. In that split stack, the scanner agent and then the worker are SIGKILLed in the middle of a scan; Docker restarts them, and both scans must still finish with their findings and leave no workspace behind.
 - **Install:** the one-command run from scratch on Linux, macOS and Windows: download Node and Trivy, build, scan a real repository, stop.
 - **Large repositories:** [`scripts/large_repos_e2e.py`](scripts/large_repos_e2e.py) scans real repositories through the running service, then runs Trivy independently on the same commit, parses that report with Python's `json` and requires an exact match. It also requires no OOM kill and an empty workspace afterwards. It covers 7 repositories (next.js, vscode, kubernetes, …) on every push to `main`, and the full corpus weekly in 8 parallel shards.
 

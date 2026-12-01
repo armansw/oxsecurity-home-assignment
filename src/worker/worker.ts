@@ -93,7 +93,14 @@ export class Worker {
         await this.idle();
         continue;
       }
-      await processor.run(scan, workerId, signal);
+      try {
+        await processor.run(scan, workerId, signal);
+      } catch (err) {
+        // run() is designed never to throw; if a bug ever makes it, this loop must survive it. A dead loop would
+        // stop the queue while the process still looks healthy. The reaper recovers the scan's lease.
+        log.error({ err, scanId: scan.id }, 'scan processor threw unexpectedly; worker loop continues');
+        await this.idle();
+      }
     }
   }
 

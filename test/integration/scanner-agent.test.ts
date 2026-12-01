@@ -114,6 +114,25 @@ describe('scanner agent + RemoteScanAgent (over real HTTP)', () => {
     await waitFor(() => agentSawAbort);
   });
 
+  it('gives up on an agent that never answers: retryable timeout, and the agent kills its job', async () => {
+    let agentSawAbort = false;
+    const hung = new FakeScanner(
+      ({ signal: s }) =>
+        new Promise((_res, rej) => {
+          s.addEventListener('abort', () => {
+            agentSawAbort = true;
+            rej(new Error('aborted'));
+          });
+        }),
+    );
+    const remote = new RemoteScanAgent({ url: await start(undefined, hung), token: TOKEN, scanTimeoutMs: 200, deadlineMarginMs: 0 });
+    await expect(remote.scan({ sourceDir: ws.repoDir, reportPath: ws.reportPath, tmpDir: ws.tmpDir, signal: signal() })).rejects.toMatchObject({
+      code: 'SCAN_TIMEOUT',
+      retryable: true,
+    });
+    await waitFor(() => agentSawAbort);
+  });
+
   it('exposes health and readiness, and checkAvailable reflects it', async () => {
     const url = await start();
     expect((await fetch(`${url}/healthz`)).status).toBe(200);

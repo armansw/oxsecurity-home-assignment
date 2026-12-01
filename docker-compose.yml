@@ -10,6 +10,7 @@ services:
   app:
     build: .
     init: true                       # reap git/trivy children; forward signals for graceful shutdown
+    restart: unless-stopped          # a crash restarts the container; the reaper re-queues its scan (CI asserts 0 restarts)
     mem_limit: 200m                  # the constraint under test (CI also runs 150m: docker-compose.150m.yml)
     memswap_limit: 200m              # no swap: a leak must fail loudly, not hide in swap
     pids_limit: 256
@@ -44,6 +45,7 @@ services:
   scanner:
     build: .
     init: true
+    restart: unless-stopped
     mem_limit: 1g                    # sized for the largest repositories (git checkout + Trivy analysis)
     memswap_limit: 1g
     pids_limit: 256
@@ -72,6 +74,7 @@ services:
   # so neither the DB download nor its memory-mapped pages land inside the app's 200 MB limit.
   trivy:
     image: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+    restart: unless-stopped
     command: ["server", "--listen", "0.0.0.0:4954", "--token", "${TRIVY_TOKEN:-change-me-local-token}", "--cache-dir", "/cache"]
     volumes:
       - trivy-cache:/cache
@@ -84,6 +87,7 @@ services:
 
   web:
     build: ./web
+    restart: unless-stopped
     ports: ["8080:80"]
     depends_on: [app]
 
