@@ -8,6 +8,10 @@
 #   1. the scanner agent dies while Trivy runs -> the worker sees it unreachable and retries the scan;
 #   2. the worker dies while it owns a scan    -> the restarted worker's reaper reclaims the stale lease.
 # Both scans must still finish with findings, and no workspace may be left behind.
+#
+# A warm scan of NodeGoat takes under a second, too short to hit by polling. The Trivy server is therefore paused
+# (docker pause) while the scan starts: the scan then waits in 'scanning' for as long as needed, the crash lands
+# there every time, and the server is resumed right after.
 set -euo pipefail
 
 API="${API:-http://localhost:3000}"
@@ -31,9 +35,13 @@ hard_kill() {
   echo "FAIL: $service did not restart"; exit 1
 }
 
+trivy="$("${COMPOSE[@]}" ps -q trivy)"
+trap 'docker unpause "$trivy" >/dev/null 2>&1 || true' EXIT
+
 # Start a scan, crash `service` once the scan reaches `phase`, then require the scan to finish.
 scan_through_crash() {
   local service="$1" phase="$2" id body status deadline
+  docker pause "$trivy" >/dev/null
   id="$(curl -fsS -X POST "$API/api/scan" -H 'content-type: application/json' -d "{\"repoUrl\":\"$REPO\"}" | sed -E 's/.*"scanId":"([^"]+)".*/\1/')"
   echo "scan $id: crash $service during '$phase'"
   deadline=$((SECONDS + 120))
@@ -42,6 +50,7 @@ scan_through_crash() {
     sleep 0.2
   done
   hard_kill "$service"
+  docker unpause "$trivy" >/dev/null
   deadline=$((SECONDS + TIMEOUT_S)); status=""
   while (( SECONDS < deadline )); do
     body="$(curl -fsS "$API/api/scan/$id?limit=1" || true)"
