@@ -11,6 +11,7 @@ services:
   worker:
     build: .
     init: true
+    restart: unless-stopped
     mem_limit: 200m
     memswap_limit: 200m
     pids_limit: 256

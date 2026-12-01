@@ -6,6 +6,15 @@ export interface RemoteScanAgentOptions {
   /** Base URL of the scanner agent, e.g. http://scanner:3001 */
   readonly url: string;
   readonly token: string;
+  /**
+   * Deadlines for one clone / scan call. The agent enforces its own (shorter) timeouts and reports them; these
+   * are the backstop for an agent that hangs or a connection that silently dies, which would otherwise hold the
+   * scan (and its heart-beating lease) forever. Expiry destroys the request, so the agent kills its children.
+   */
+  readonly cloneTimeoutMs?: number;
+  readonly scanTimeoutMs?: number;
+  /** Added to those timeouts: kill grace, report flush and network slack. */
+  readonly deadlineMarginMs?: number;
 }
 
 /**
@@ -20,7 +29,7 @@ export class RemoteScanAgent implements RepositoryFetcher, Scanner {
   constructor(private readonly opts: RemoteScanAgentOptions) {}
 
   async clone(repoUrl: string, destDir: string, signal: AbortSignal): Promise<{ readonly commitSha: string }> {
-    const res = await this.post('/internal/clone', { repoUrl, destDir }, signal);
+    const res = await this.post('/internal/clone', { repoUrl, destDir }, signal, this.opts.cloneTimeoutMs ?? 300_000, 'CLONE_TIMEOUT');
     const commitSha = res.headers['x-commit-sha'];
     if (typeof commitSha !== 'string' || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(commitSha)) {
       throw new ScanError('CLONE_FAILED', 'Scanner agent did not report the cloned commit', true);
@@ -30,7 +39,7 @@ export class RemoteScanAgent implements RepositoryFetcher, Scanner {
 
   async scan(input: Parameters<Scanner['scan']>[0]): Promise<void> {
     const { sourceDir, reportPath, tmpDir, signal } = input;
-    await this.post('/internal/scan', { sourceDir, reportPath, tmpDir }, signal);
+    await this.post('/internal/scan', { sourceDir, reportPath, tmpDir }, signal, this.opts.scanTimeoutMs ?? 1_200_000, 'SCAN_TIMEOUT');
   }
 
   async checkAvailable(): Promise<{ ok: boolean; detail: string }> {
@@ -42,12 +51,23 @@ export class RemoteScanAgent implements RepositoryFetcher, Scanner {
     }
   }
 
-  private async post(pathname: string, body: object, signal: AbortSignal): Promise<http.IncomingMessage> {
+  private async post(
+    pathname: string,
+    body: object,
+    signal: AbortSignal,
+    timeoutMs: number,
+    timeoutCode: 'CLONE_TIMEOUT' | 'SCAN_TIMEOUT',
+  ): Promise<http.IncomingMessage> {
+    const limitMs = timeoutMs + (this.opts.deadlineMarginMs ?? 60_000);
+    const deadline = AbortSignal.timeout(limitMs);
     let res: http.IncomingMessage;
     try {
-      res = await this.request('POST', pathname, body, signal);
+      res = await this.request('POST', pathname, body, AbortSignal.any([signal, deadline]));
     } catch (err) {
       if (signal.aborted) throw signal.reason;
+      if (deadline.aborted) {
+        throw new ScanError(timeoutCode, `Scanner agent did not answer within ${String(Math.round(limitMs / 1000))} s`, true, { cause: err });
+      }
       throw new ScanError('SCANNER_UNAVAILABLE', 'Scanner agent is unreachable', true, { cause: err });
     }
     if (res.statusCode === 204) return res;

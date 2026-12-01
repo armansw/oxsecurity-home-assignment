@@ -147,6 +147,26 @@ describe('MavenCacheProxy', () => {
     expect(kept).toContain('g/a9/1/a9-1.pom'); // the newest survive
   });
 
+  it('passes requests through when the cache cannot be written, instead of failing them', async () => {
+    const upstream = fakeUpstream({ [POM]: '<project/>' });
+    const base = await start(upstream);
+    // Make the cache unwritable: the POM's group directory is a file, so mkdir/rename fail (works as root too).
+    fs.writeFileSync(path.join(dir ?? '', 'org'), 'not a directory');
+    for (let i = 0; i < 2; i += 1) {
+      const r = await fetch(`${base}${POM}`);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toBe('<project/>');
+    }
+  });
+
+  it('start() fails cleanly when its directory is unusable, so the caller can fall back', async () => {
+    dir = tempDir();
+    const blocked = path.join(dir, 'file');
+    fs.writeFileSync(blocked, 'x');
+    proxy = new MavenCacheProxy({ upstream: 'https://mirror.test/maven2/', dir: path.join(blocked, 'cache'), maxBytes: 1 << 20, log: recordingLogger(), fetchImpl: fakeUpstream({}).fetchImpl });
+    await expect(proxy.start()).rejects.toThrow();
+  });
+
   it('removes temporary files left by a hard kill on start', async () => {
     dir = tempDir();
     fs.writeFileSync(path.join(dir, '.tmp-abandoned'), 'partial');

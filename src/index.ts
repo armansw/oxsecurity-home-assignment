@@ -47,7 +47,12 @@ async function main(): Promise<void> {
 
   const remote =
     config.SCANNER === 'remote' && config.SCANNER_URL !== undefined && config.SCANNER_TOKEN !== undefined
-      ? new RemoteScanAgent({ url: config.SCANNER_URL, token: config.SCANNER_TOKEN })
+      ? new RemoteScanAgent({
+          url: config.SCANNER_URL,
+          token: config.SCANNER_TOKEN,
+          cloneTimeoutMs: config.CLONE_TIMEOUT_MS,
+          scanTimeoutMs: config.SCAN_TIMEOUT_MS,
+        })
       : undefined;
   const scanner: Scanner =
     remote ??
@@ -186,12 +191,17 @@ async function main(): Promise<void> {
 async function localTrivy(config: Config, log: FastifyBaseLogger): Promise<TrivyScanner> {
   let mavenMirror = config.TRIVY_MAVEN_MIRROR === '' ? undefined : config.TRIVY_MAVEN_MIRROR;
   if (mavenMirror !== undefined && config.TRIVY_MAVEN_CACHE_MB > 0 && !config.TRIVY_OFFLINE_SCAN) {
-    mavenMirror = await new MavenCacheProxy({
-      upstream: mavenMirror,
-      dir: config.mavenCacheDir,
-      maxBytes: config.TRIVY_MAVEN_CACHE_MB * 1024 * 1024,
-      log: log.child({ component: 'maven-cache' }),
-    }).start();
+    try {
+      mavenMirror = await new MavenCacheProxy({
+        upstream: mavenMirror,
+        dir: config.mavenCacheDir,
+        maxBytes: config.TRIVY_MAVEN_CACHE_MB * 1024 * 1024,
+        log: log.child({ component: 'maven-cache' }),
+      }).start();
+    } catch (err) {
+      // An optimisation must not stop the scanner from starting (e.g. a read-only or full cache volume).
+      log.warn({ err, dir: config.mavenCacheDir }, 'maven cache unavailable; Trivy uses the mirror directly');
+    }
   }
   return new TrivyScanner({
     trivyBin: config.TRIVY_BIN,
