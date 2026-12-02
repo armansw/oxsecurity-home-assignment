@@ -77,7 +77,7 @@ Every error has one shape, `{"error": {"code", "message"}}`. A failed scan carri
 | Trivy fails · disk full | Stable error codes, retry with backoff for transient faults, pre-flight disk check, `ENOSPC` detection; Java lookups go through a Maven Central mirror, so Maven Central's 429 IP blocks cannot fail a scan, and through a local POM cache, so a repeat Java scan does not download them again |
 | Controller · Service · Worker | `interfaces/` → `application/` → `domain/` ← `infrastructure/`; `worker/` owns the claim loop |
 | Type safety | Strict TypeScript, no `any`; zod at every boundary |
-| Bonus A · React app polling every 2 s | `web/`: REST or GraphQL transport, live memory meter, self-test panel |
+| Bonus A · React app polling every 2 s | `web/`: REST or GraphQL transport, live memory meter, self-test panel; tested in Chromium, Firefox and WebKit on desktop and phone; reports its own errors to the API |
 | Bonus B · GraphQL | Mercurius on the same service layer as REST |
 | Bonus C · `docker-compose.yml`, `mem_limit: 200m` | Yes; git and Trivy run in a separate scanner container with their own budget |
 

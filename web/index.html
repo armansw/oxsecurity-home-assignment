@@ -2,10 +2,49 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
     <title>Code Guardian</title>
+    <script>
+      // Error probe, deliberately inline and ES5: it runs before the bundle, so a bundle that fails to load or to
+      // parse in some browser still gets reported. Reports go to POST /api/client-errors (at most 10 per page view,
+      // no duplicates). The app reuses it as window.__cgReport for render crashes.
+      (function () {
+        var sent = 0, seen = {};
+        function report(kind, message) {
+          try {
+            message = String(message || 'unknown').slice(0, 1000);
+            if (sent >= 10 || seen[kind + message]) return;
+            seen[kind + message] = 1;
+            sent += 1;
+            var body = JSON.stringify({ kind: kind, message: message, url: String(location.href).slice(0, 500) });
+            if (navigator.sendBeacon && navigator.sendBeacon('/api/client-errors', new Blob([body], { type: 'application/json' }))) return;
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '/api/client-errors', true);
+            xhr.setRequestHeader('content-type', 'application/json');
+            xhr.send(body);
+          } catch (e) {}
+        }
+        window.__cgReport = report;
+        window.addEventListener('error', function (e) {
+          // Firefox's stack has no message line, so the message always comes first.
+          var where = e.filename ? ' at ' + e.filename + ':' + e.lineno + ':' + e.colno : '';
+          var what = e.message || (e.target && e.target.src ? 'failed to load ' + e.target.src : 'error');
+          report('error', what + where + (e.error && e.error.stack ? '\n' + e.error.stack : ''));
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e.reason;
+          report('unhandledrejection', String((r && r.message) || r) + (r && r.stack ? '\n' + r.stack : ''));
+        });
+        window.addEventListener('load', function () {
+          setTimeout(function () {
+            var root = document.getElementById('root');
+            if (root && !root.firstChild) report('boot', 'the app did not render within 10 s of page load');
+          }, 10000);
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

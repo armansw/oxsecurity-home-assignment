@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { MAX_PAGE_SIZE, type ScanService } from '../../application/scan.service.js';
@@ -49,9 +50,14 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanControllerDep
     const scan = service.getScan(scanId);
 
     // Clients polling for status must never get a cached answer.
-    void reply.header('cache-control', 'no-store');
+    if (scan.status !== 'Finished') return reply.header('cache-control', 'no-store').send(toScanHeaderView(scan));
 
-    if (scan.status !== 'Finished') return reply.send(toScanHeaderView(scan));
+    // A finished scan never changes, so its results are cacheable: the ETag names the exact response (scan, finish
+    // time, page). A client that already has it gets a 304 without a database read or a response body; the browser
+    // revalidates on its own (`no-cache` means "check first", not "do not store").
+    const etag = `"${createHash('sha1').update(`${scan.id}|${scan.finishedAt?.toISOString() ?? ''}|${String(query.limit)}|${String(query.cursor)}`).digest('base64url')}"`;
+    void reply.header('cache-control', 'private, no-cache').header('etag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
 
     if (query.limit !== undefined || query.cursor !== undefined) {
       const page = service.listCriticalVulnerabilities(scan, { limit: query.limit ?? 100, cursor: query.cursor });

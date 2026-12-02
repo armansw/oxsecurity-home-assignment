@@ -6,6 +6,8 @@ import type { TestRunService } from '../../application/test-run.service.js';
 import type { ScanStore } from '../../domain/ports.js';
 import { buildResolvers } from '../graphql/resolvers.js';
 import { schema } from '../graphql/schema.js';
+import type { SqliteClientErrorStore } from '../../infrastructure/db/sqlite-client-error.store.js';
+import { registerClientErrorRoutes } from '../rest/client-error.controller.js';
 import { registerScanRoutes } from '../rest/scan.controller.js';
 import { registerTestRunRoutes } from '../rest/test-run.controller.js';
 import { registerErrorHandling } from './error-handler.js';
@@ -34,6 +36,8 @@ export interface AppDeps extends CommonDeps {
   /** Scan-creation limit per client IP, applied to POST /api/scan and to the GraphQL startScan mutation (each). */
   readonly rateLimitPerMinute: number;
   readonly graphiql: boolean;
+  /** Error reports from the web UI (POST /api/client-errors); omitted to disable the endpoint. */
+  readonly clientErrors?: SqliteClientErrorStore | undefined;
 }
 
 /** Builds the public HTTP application (REST + GraphQL + ops endpoints). No I/O until `listen`. */
@@ -71,6 +75,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     rateLimit: scanCreationLimit,
   });
   if (deps.testRuns !== undefined) registerTestRunRoutes(app, { testRuns: deps.testRuns, rateLimit: scanCreationLimit });
+  if (deps.clientErrors !== undefined) registerClientErrorRoutes(app, { store: deps.clientErrors, perMinute: 20 });
 
   await app.register(mercurius, {
     schema,

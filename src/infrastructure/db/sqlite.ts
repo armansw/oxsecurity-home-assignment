@@ -78,6 +78,18 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX idx_test_run_scans_scan ON test_run_scans (scan_id);
   `,
+  // v4: errors reported by browsers running the web UI (POST /api/client-errors).
+  `
+  CREATE TABLE client_errors (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         INTEGER NOT NULL,            -- Unix epoch in MILLISECONDS (Date.now()), like every *_at column here
+    kind       TEXT    NOT NULL,            -- error | unhandledrejection | render | boot
+    message    TEXT    NOT NULL,
+    url        TEXT,
+    user_agent TEXT
+  );
+  CREATE INDEX idx_client_errors_at ON client_errors (at);
+  `,
 ];
 
 /**
