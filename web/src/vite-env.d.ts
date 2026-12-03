@@ -8,3 +8,8 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+interface Window {
+  /** Error reporter installed by the inline probe in index.html (absent in tests). */
+  __cgReport?: (kind: 'error' | 'unhandledrejection' | 'render' | 'boot', message: string) => void;
+}

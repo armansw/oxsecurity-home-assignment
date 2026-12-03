@@ -9,6 +9,8 @@ data/
 fixtures/
 web/node_modules/
 web/dist/
+web/test-results/
+web/playwright-report/
 .cg-env/
 __pycache__/
 *.pyc

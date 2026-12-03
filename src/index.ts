@@ -17,6 +17,7 @@ import type { RepositoryFetcher, Scanner } from './domain/ports.js';
 import { RemoteScanAgent } from './infrastructure/scanner/remote-scan-agent.js';
 import { buildScannerAgentApp } from './interfaces/http/scanner-agent.js';
 import type { Config } from './config/env.js';
+import { SqliteClientErrorStore } from './infrastructure/db/sqlite-client-error.store.js';
 import { openDatabase } from './infrastructure/db/sqlite.js';
 import { SqliteScanStore } from './infrastructure/db/sqlite-scan.store.js';
 import { SqliteTestRunStore } from './infrastructure/db/sqlite-test-run.store.js';
@@ -150,6 +151,7 @@ async function main(): Promise<void> {
         responsePageSize: config.RESPONSE_PAGE_SIZE,
         rateLimitPerMinute: config.RATE_LIMIT_PER_MIN,
         graphiql: config.NODE_ENV !== 'production',
+        clientErrors: new SqliteClientErrorStore(db),
       })
     : buildOpsApp({ readiness, metrics, trustProxy: config.TRUST_PROXY, logger: log }); // ROLE=worker: health + metrics only
 

@@ -88,7 +88,8 @@ async function startScan(h: Harness, repoUrl = REPO): Promise<string> {
 }
 
 async function waitForStatus(h: Harness, id: string, status: string): Promise<void> {
-  await waitFor(() => h.store.findById(id as never)?.status === status, 5000);
+  // Generous: the 2,500-finding case runs much slower on a loaded or CPU-capped machine.
+  await waitFor(() => h.store.findById(id as never)?.status === status, 20_000);
 }
 
 describe('REST API', () => {
@@ -123,6 +124,24 @@ describe('REST API', () => {
     expect(body).toMatchObject({ scanId: id, status: 'Finished', criticalCount: 2, repoUrl: 'https://github.com/OWASP/NodeGoat.git', commitSha: FAKE_COMMIT, stats: { vulnerabilitiesScanned: 5 } });
     expect(body.criticalVulnerabilities.map((v) => v.id)).toEqual(['CVE-2024-00000', 'CVE-2024-00001']);
     expect(body.criticalVulnerabilities.every((v) => v.severity === 'CRITICAL')).toBe(true);
+  });
+
+  it('lets clients revalidate a finished scan: 304 with no body when their copy is current', async () => {
+    const id = await startScan(h);
+    h.worker.start();
+    await waitForStatus(h, id, 'Finished');
+    const full = await h.app.inject({ method: 'GET', url: `/api/scan/${id}` });
+    const page = await h.app.inject({ method: 'GET', url: `/api/scan/${id}?limit=1` });
+    const etag = full.headers.etag;
+    expect(typeof etag).toBe('string');
+    expect(full.headers['cache-control']).toBe('private, no-cache');
+    expect(page.headers.etag).not.toBe(etag); // every page is its own response
+
+    const again = await h.app.inject({ method: 'GET', url: `/api/scan/${id}`, headers: { 'if-none-match': String(etag) } });
+    expect(again.statusCode).toBe(304);
+    expect(again.body).toBe('');
+    const stale = await h.app.inject({ method: 'GET', url: `/api/scan/${id}`, headers: { 'if-none-match': '"other"' } });
+    expect(stale.statusCode).toBe(200);
   });
 
   it('answers every POST with a new scanId and status Queued, even for the same repository', async () => {
