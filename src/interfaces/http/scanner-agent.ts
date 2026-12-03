@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -36,9 +37,12 @@ export function buildScannerAgentApp(deps: ScannerAgentDeps): FastifyInstance {
     bodyLimit: 16 * 1024,
   });
 
+  // Constant-time check: compare SHA-256 digests so lengths always match and timing reveals nothing about the token.
+  const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
+  const expected = digest(`Bearer ${deps.token}`);
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/internal/')) return;
-    if (request.headers.authorization !== `Bearer ${deps.token}`) await reply.code(401).send();
+    if (!timingSafeEqual(digest(request.headers.authorization ?? ''), expected)) await reply.code(401).send();
   });
 
   app.get('/healthz', () => ({ status: 'ok' }));

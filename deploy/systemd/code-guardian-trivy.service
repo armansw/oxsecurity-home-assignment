@@ -4,8 +4,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+# Trivy reads TRIVY_TOKEN from this file's environment; keeping it out of ExecStart keeps it out of ps.
 EnvironmentFile=/etc/code-guardian/env
-ExecStart=/usr/local/bin/trivy server --listen 127.0.0.1:4954 --token ${TRIVY_TOKEN} --cache-dir /var/lib/code-guardian-trivy
+ExecStart=/usr/local/bin/trivy server --listen 127.0.0.1:4954 --cache-dir /var/lib/code-guardian-trivy
 DynamicUser=yes
 StateDirectory=code-guardian-trivy
 Environment=HOME=/var/lib/code-guardian-trivy
