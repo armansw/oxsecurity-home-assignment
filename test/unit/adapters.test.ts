@@ -99,7 +99,7 @@ describe('TrivyScanner', () => {
     const bin = fakeBinary(
       dir,
       'trivy',
-      `printf '%s\\n' "$@" > ${argsFile}; env | grep -E '^(GOMEMLIMIT|GOGC|TMPDIR)=' >> ${argsFile}; while [ $# -gt 0 ]; do if [ "$1" = --output ]; then echo '{}' > "$2"; fi; shift; done`,
+      `printf '%s\\n' "$@" > ${argsFile}; env | grep -E '^(GOMEMLIMIT|GOGC|TMPDIR|TRIVY_TOKEN)=' >> ${argsFile}; while [ $# -gt 0 ]; do if [ "$1" = --output ]; then echo '{}' > "$2"; fi; shift; done`,
     );
     const reportPath = path.join(dir, 'report.json');
     await scanner(bin, { serverUrl: 'http://trivy:4954', token: 't0k', offlineScan: true }).scan({ sourceDir: '/src', reportPath, tmpDir: '/tmpdir', signal: signal() });
@@ -107,8 +107,11 @@ describe('TrivyScanner', () => {
     for await (const chunk of fs.createReadStream(argsFile, 'utf8')) text += String(chunk);
     const lines = text.trim().split('\n');
     expect(lines).toEqual(
-      expect.arrayContaining(['fs', '--scanners', 'vuln', '--format', 'json', '--output', reportPath, '--offline-scan', '--server', 'http://trivy:4954', '--token', 't0k', '/src', 'GOMEMLIMIT=64MiB', 'GOGC=50', 'TMPDIR=/tmpdir']),
+      expect.arrayContaining(['fs', '--scanners', 'vuln', '--format', 'json', '--output', reportPath, '--offline-scan', '--server', 'http://trivy:4954', '/src', 'GOMEMLIMIT=64MiB', 'GOGC=50', 'TMPDIR=/tmpdir', 'TRIVY_TOKEN=t0k']),
     );
+    // The token travels in the environment only: argv is world-readable through ps.
+    expect(lines).not.toContain('--token');
+    expect(lines).not.toContain('t0k');
     expect(lines).not.toContain('--severity');
   });
 

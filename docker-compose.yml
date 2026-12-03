@@ -72,7 +72,9 @@ services:
   # so neither the DB download nor its memory-mapped pages land inside the app's 200 MB limit.
   trivy:
     image: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
-    command: ["server", "--listen", "0.0.0.0:4954", "--token", "${TRIVY_TOKEN:-change-me-local-token}", "--cache-dir", "/cache"]
+    command: ["server", "--listen", "0.0.0.0:4954", "--cache-dir", "/cache"]
+    environment:
+      TRIVY_TOKEN: ${TRIVY_TOKEN:-change-me-local-token}   # env, not argv: argv is readable through ps
     volumes:
       - trivy-cache:/cache
     healthcheck:

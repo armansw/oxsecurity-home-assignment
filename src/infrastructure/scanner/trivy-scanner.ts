@@ -58,9 +58,10 @@ export class TrivyScanner implements Scanner {
     ];
     if (this.opts.offlineScan === true) args.push('--offline-scan');
     if (this.opts.serverUrl !== undefined) {
+      // The token goes in the environment (TRIVY_TOKEN), never in argv, where any local user could read it with ps.
       args.push('--server', this.opts.serverUrl);
-      if (this.opts.token !== undefined) args.push('--token', this.opts.token);
     }
+    const token = this.opts.serverUrl !== undefined ? this.opts.token : undefined;
     args.push(sourceDir);
 
     // Trivy reads Maven mirrors from $HOME/.m2/settings.xml; a per-scan HOME inside the workspace keeps it isolated
@@ -80,7 +81,7 @@ export class TrivyScanner implements Scanner {
         signal,
         // Under memory pressure the kernel kills Trivy, never the service (classified as SCANNER_KILLED).
         oomScoreAdj: 1000,
-        env: baseChildEnv({ GOMEMLIMIT: this.opts.goMemLimit, GOGC: String(this.opts.goGc ?? 50), TMPDIR: tmpDir, HOME: home, ...(process.platform === 'win32' && home !== undefined ? { USERPROFILE: home } : {}) }),
+        env: baseChildEnv({ TRIVY_TOKEN: token, GOMEMLIMIT: this.opts.goMemLimit, GOGC: String(this.opts.goGc ?? 50), TMPDIR: tmpDir, HOME: home, ...(process.platform === 'win32' && home !== undefined ? { USERPROFILE: home } : {}) }),
       });
     } catch (err) {
       throw classifyTrivyError(err);

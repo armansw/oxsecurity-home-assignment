@@ -86,8 +86,9 @@ def ground_truth(repo: str, sha: str, args: argparse.Namespace, scratch: str) ->
         [args.trivy_bin, "fs", "--scanners", "vuln", "--format", "json", "--output", report, "--quiet",
          "--no-progress", "--parallel", "1", "--timeout", "1800s", "--cache-dir", os.path.join(scratch, "cache"),
          *(["--offline-scan"] if args.trivy_offline else []),
-         "--server", args.trivy_server, "--token", args.trivy_token, src],
+         "--server", args.trivy_server, src],
         timeout=2400,
+        env={**os.environ, "TRIVY_TOKEN": args.trivy_token},  # env, not argv: argv is readable through ps
     )
     size = os.path.getsize(report)
     with open(report, encoding="utf-8") as fh:
