@@ -34,14 +34,32 @@ const finished = {
   nextCursor: null,
 };
 
-/** Mock every API call; returns the error reports the page sent. */
+/**
+ * Mock every API call; returns the error reports that reached POST /api/client-errors.
+ * Playwright's WebKit does not expose sendBeacon request bodies (postData is null there), so the bodies are read
+ * from a page-side spy on sendBeacon, while the route still proves each report went over the network.
+ */
 async function mockApi(page: Page): Promise<unknown[]> {
   const reports: unknown[] = [];
   let polls = 0;
+  await page.addInitScript(() => {
+    const sent: Blob[] = [];
+    (window as unknown as { __cgSent: Blob[] }).__cgSent = sent;
+    const original = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url, data) => {
+      if (data instanceof Blob) sent.push(data);
+      return original(url, data);
+    };
+  });
   await page.route('**/api/**', async (route, request: Request) => {
     const url = new URL(request.url());
     if (url.pathname === '/api/client-errors') {
-      reports.push(request.postDataJSON());
+      const index = reports.length;
+      reports.push(null);
+      const body: unknown =
+        request.postDataJSON() ??
+        JSON.parse(await page.evaluate((i) => (window as unknown as { __cgSent: Blob[] }).__cgSent[i]?.text() ?? 'null', index));
+      reports[index] = body;
       return route.fulfill({ status: 204 });
     }
     if (url.pathname === '/api/scan' && request.method() === 'POST') {
@@ -93,7 +111,7 @@ test('reports a bundle that fails to load, through the inline probe', async ({ p
   const reports = await mockApi(page);
   await page.route('**/assets/*.js', (route) => route.fulfill({ status: 500, body: 'boom' }));
   await page.goto('/');
-  await expect.poll(() => reports.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => reports.filter(Boolean).length, { timeout: 10_000 }).toBeGreaterThan(0);
   expect(reports[0]).toMatchObject({ kind: 'error' });
 });
 
@@ -106,6 +124,6 @@ test('reports an uncaught error thrown after start-up', async ({ page }) => {
       throw new Error('late failure');
     }, 0);
   });
-  await expect.poll(() => reports.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => reports.filter(Boolean).length, { timeout: 10_000 }).toBeGreaterThan(0);
   expect(reports[0]).toMatchObject({ kind: 'error', message: expect.stringContaining('late failure') });
 });
